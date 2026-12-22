@@ -35,3 +35,13 @@
 !/depace/capctors_tramp_x86.c
 !/depace/capctors_ih_x86.c
 !/depace/scan_regions.c
+!/depace/mkdepace_x86.py
+!/depace/finish_x86.sh
+!/depace/classify_x86.py
+!/depace/mkdepace_x86_snap.py
+
+# intel_capture/: the native-Intel ctor-capture kit
+!/intel_capture/
+/intel_capture/*
+!/intel_capture/capture_ctors.sh
+!/intel_capture/README.md

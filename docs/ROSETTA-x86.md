@@ -57,10 +57,32 @@ The experimental capture attempts are kept in the repo for the record:
 (dual-region NX tracer), `depace/scan_regions.c` (teardown table scanner), and
 `depace/pairs2ctors.py` (the offline dispatcher heuristic, shared with the Frida path).
 
-## The unblock
+## A ctor-free snapshot was tried, and cannot work
 
-Run the capture on a **native Intel macOS host** (no Rosetta). There, Frida works normally and
-`capctors_frida.py` plus the rest of the pipeline apply to the x86_64 slice unchanged — the only
-Apple-Silicon-specific obstacle is Rosetta, and a real Intel CPU removes it. The captured ctor
-list then feeds the same `mkdepace.py` surgery (with the x86 trampoline/stub encodings above) to
-produce the x86_64 de-PACE, which is `lipo`-joined with the arm64 slice into a universal binary.
+Before falling back to native Intel, a **snapshot-restore** stub was built and tested: capture the
+post-init writable state at two slides, and have the stub reapply the base-relative pointers plus
+every slide-invariant (ctor-written) value, leaving dyld's binds alone — and run no ctors at all.
+`depace/classify_x86.py` buckets every writable slot; `depace/mkdepace_x86_snap.py` bakes it.
+
+It gets further than expected — the factory routes and the AU **instantiates** — but render
+null-derefs. The classifier shows why: of the writable slots, **5,860 are per-run-varying heap
+pointers** the constructors `malloc` and store in globals (one array is 1,331 pointers long),
+alongside a 4.7 MB block of nondeterministic state. A static snapshot captures last run's heap
+*addresses*, not live allocations, so those globals come up null (or stale) and the first walk
+over them crashes. **The constructors must actually run** — there is no lossless shortcut.
+
+## The unblock — ctor-replay pipeline, ready but for the ctor list
+
+The full x86_64 ctor-replay pipeline is built and mechanically validated on Apple Silicon
+(`depace/mkdepace_x86.py`): it bakes plaintext `__text`, statically routes the factory trampoline
+(`e9 rel32`), and emits an x86-64 stub that applies the bss rebases then **calls the plug-in's own
+constructors in order** — the direct analogue of the arm64 `mkdepace.py`. Smoke-tested with an
+empty ctor list: facts derive correctly, `dlopen` succeeds, the factory routes
+(`interface=0x…`), and it stops at exactly the same null-deref as the snapshot — i.e. everything
+is correct and only the ctor list is missing.
+
+That list is produced by running `capctors_frida.py` on a **native Intel macOS host** (no Rosetta;
+Frida works there unchanged). The kit `intel_capture/capture_ctors.sh` does this for all seven
+plug-ins and emits `ctors_<Name>.bin`. Back on the build machine, `depace/finish_x86.sh <Name>
+ctors_<Name>.bin` runs the capture (via Rosetta), relocs, `mkdepace_x86.py`, `audrv` validation,
+and `lipo`-joins the x86_64 slice with the finished arm64 slice into a universal `.component`.

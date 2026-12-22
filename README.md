@@ -38,7 +38,7 @@ See [docs/METHOD.md](docs/METHOD.md) for the full walkthrough.
 | Slice            | State |
 |------------------|-------|
 | **arm64**        | ✅ Complete. All seven CEDAR plug-ins de-PACE, validate under `auval`, and load license-free. One-command pipeline. |
-| **x86_64**       | ⚠️ Capture toolchain ported and working under Rosetta (plaintext `__text`, render harness, factory decode, rebases). Blocked on the one runtime step — capturing the constructor order — because no call-tracer works on a Rosetta process. Needs a native-Intel run. See [docs/ROSETTA-x86.md](docs/ROSETTA-x86.md). |
+| **x86_64**       | ⚙️ Full ctor-replay pipeline built and mechanically validated (`depace/mkdepace_x86.py`, `depace/finish_x86.sh`). One input must come from **native Intel** — the ordered ctor list, which no tracer can get from a Rosetta process. Run `intel_capture/capture_ctors.sh` on an Intel Mac, hand back `ctors_<Name>.bin`, then `finish_x86.sh` joins the x86_64 slice with arm64 into a universal `.component`. A ctor-free snapshot was tried and shown impossible (heap). See [docs/ROSETTA-x86.md](docs/ROSETTA-x86.md). |
 
 ## Usage
 
@@ -71,14 +71,21 @@ depace/
   capctors_frida.py    constructor-order capture (Frida Stalker call-trace + dispatcher heuristic)
   pairs2ctors.py       offline dispatcher heuristic over (caller,target) pairs
   mkrelocs.py          two-slide delta -> base-relative rebase table (arch-generic)
-  mkdepace.py          stub assembler + binary surgery (bake text, route factory, neuter modinit)
+  mkdepace.py          stub assembler + binary surgery (bake text, route factory, neuter modinit) [arm64]
+  mkdepace_x86.py      the x86_64 sibling: x86 stub (rebases + ctor-replay), static factory route
+  finish_x86.sh        build-machine completion: capture->relocs->bake->validate->lipo universal
+  classify_x86.py      differential slot classifier (the snapshot-restore heap pre-check)
+  mkdepace_x86_snap.py snapshot-restore baker (tested; cannot be lossless — see docs/ROSETTA-x86.md)
   capctors_tramp_x86.c \
   capctors_ih_x86.c     > experimental x86/Rosetta capture attempts (see docs/ROSETTA-x86.md)
   scan_regions.c       /
 audrv.m                headless AU host: loads a component, renders audio, reports FUNCTIONS
+intel_capture/
+  capture_ctors.sh     run on a NATIVE INTEL Mac: emits ctors_<Name>.bin for all 7 plug-ins
+  README.md            requirements and usage for the Intel capture step
 docs/
   METHOD.md            the de-PACE method in detail
-  ROSETTA-x86.md       why x86_64 capture needs native Intel, and what is already ported
+  ROSETTA-x86.md       the x86_64 story: snapshot attempt, ctor-replay pipeline, the Intel step
 ```
 
 ## Scope
