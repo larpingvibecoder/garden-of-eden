@@ -1,0 +1,37 @@
+# garden-of-eden lives inside a working tree full of vendor binaries, license state
+# (clientdb.sdb), extracted keys, dumps and throwaway experiments. To make it impossible to
+# commit any of that by accident, this is a WHITELIST: everything is ignored by default and
+# only the curated toolkit is tracked. `git add .` is therefore always safe.
+#
+# To add a NEW file to the repo: add a matching `!/path` line below (or `git add -f <file>`
+# once you have confirmed it contains no vendor code, binaries, keys or dumps).
+
+# ignore everything
+/*
+
+# root: curated files only
+!/.gitignore
+!/README.md
+!/LICENSE
+!/audrv.m
+
+# docs/: only the two writeups
+!/docs/
+/docs/*
+!/docs/METHOD.md
+!/docs/ROSETTA-x86.md
+
+# depace/: only the toolkit sources
+!/depace/
+/depace/*
+!/depace/depace_plugin.py
+!/depace/mh.py
+!/depace/capdump.c
+!/depace/dlload.c
+!/depace/capctors_frida.py
+!/depace/pairs2ctors.py
+!/depace/mkrelocs.py
+!/depace/mkdepace.py
+!/depace/capctors_tramp_x86.c
+!/depace/capctors_ih_x86.c
+!/depace/scan_regions.c
