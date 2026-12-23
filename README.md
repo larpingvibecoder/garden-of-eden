@@ -1,4 +1,23 @@
-# garden-of-eden
+<p align="center">
+  <img src="assets/eve.png" alt="Eve taking the apple — Lucas Cranach the Elder" width="300">
+</p>
+
+<h1 align="center">garden-of-eden</h1>
+
+<p align="center">
+  <b>Lossless removal of PACE Fusion (iLok) protection from macOS Audio Unit plug-ins</b><br>
+  <sub>Mach-O load-sequence surgery — no patch, no runtime emulation, no iLok. Method and tooling only.</sub>
+</p>
+
+<p align="center">
+  <img alt="platform" src="https://img.shields.io/badge/platform-macOS-black?logo=apple&logoColor=white">
+  <img alt="arch" src="https://img.shields.io/badge/arch-arm64_%2B_x86__64-blue">
+  <img alt="status" src="https://img.shields.io/badge/7%2F7_plug--ins-de--PACEd-c0392b">
+  <img alt="auval" src="https://img.shields.io/badge/auval-both_arches-2ea44f">
+  <img alt="license" src="https://img.shields.io/badge/license-0BSD-lightgrey">
+</p>
+
+---
 
 A toolkit for **losslessly removing PACE Fusion (iLok) protection** from macOS Audio Unit
 plug-ins, by surgery on the Mach-O load sequence rather than by patching or emulating the

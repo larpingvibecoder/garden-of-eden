@@ -49,3 +49,8 @@
 /intel_capture/*
 !/intel_capture/capture_ctors.sh
 !/intel_capture/README.md
+
+# assets/: README logo (public-domain artwork)
+!/assets/
+/assets/*
+!/assets/eve.png
