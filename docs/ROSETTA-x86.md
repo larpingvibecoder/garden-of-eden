@@ -1,8 +1,11 @@
 # x86_64 / Rosetta notes
 
 The CEDAR plug-ins are fat `x86_64 arm64`. The arm64 slice de-PACEs end to end (see
-[METHOD.md](METHOD.md)). This note records the state of the x86_64 slice and the wall it hits
-on Apple Silicon.
+[METHOD.md](METHOD.md)). **Both slices now de-PACE end to end — all seven plug-ins ship as
+universal, license-free components that pass `auval` natively and under Rosetta, built entirely
+on Apple Silicon with no Intel Mac.** This note records how the x86_64 slice got there: the wall
+runtime constructor capture hits under Rosetta, the dead-ends that wall forced, and the static
+recovery that went around it.
 
 ## What is already ported and working (under Rosetta)
 
@@ -24,9 +27,11 @@ Silicon:
   granularity under Rosetta is 16 KiB (`0x4000`).
 
 So plaintext text + rebases + factory routing + modinit neuter are all in hand on x86. The
-missing piece is the **ordered constructor list** (fact #3 in METHOD.md §3).
+missing piece is the **ordered constructor list** (fact #3 in METHOD.md §3). The sections below
+record why it cannot be *captured* at runtime under Rosetta — and the final section shows how it
+is instead *recovered statically* from the decrypted image, which is what unblocked all seven.
 
-## Why constructor capture is blocked on Apple Silicon
+## Why runtime constructor capture is blocked on Apple Silicon
 
 PACE dispatches the plug-in's ~369 C++ constructors from its **anonymous whitebox-VM memory**
 (allocated near `libpacefusion_shared.dylib`, below the image base), decrypting each ctor
@@ -71,18 +76,62 @@ alongside a 4.7 MB block of nondeterministic state. A static snapshot captures l
 *addresses*, not live allocations, so those globals come up null (or stale) and the first walk
 over them crashes. **The constructors must actually run** — there is no lossless shortcut.
 
-## The unblock — ctor-replay pipeline, ready but for the ctor list
+## The unblock — static constructor recovery + lazy init (no Intel Mac)
 
-The full x86_64 ctor-replay pipeline is built and mechanically validated on Apple Silicon
-(`depace/mkdepace_x86.py`): it bakes plaintext `__text`, statically routes the factory trampoline
-(`e9 rel32`), and emits an x86-64 stub that applies the bss rebases then **calls the plug-in's own
-constructors in order** — the direct analogue of the arm64 `mkdepace.py`. Smoke-tested with an
-empty ctor list: facts derive correctly, `dlopen` succeeds, the factory routes
-(`interface=0x…`), and it stops at exactly the same null-deref as the snapshot — i.e. everything
-is correct and only the ctor list is missing.
+The ctor list is not *captured* at runtime at all. It is **recovered statically** from the
+decrypted image, and the init is **deferred** out of `dlopen`. Three pieces, all on Apple Silicon:
 
-That list is produced by running `capctors_frida.py` on a **native Intel macOS host** (no Rosetta;
-Frida works there unchanged). The kit `intel_capture/capture_ctors.sh` does this for all seven
-plug-ins and emits `ctors_<Name>.bin`. Back on the build machine, `depace/finish_x86.sh <Name>
-ctors_<Name>.bin` runs the capture (via Rosetta), relocs, `mkdepace_x86.py`, `audrv` validation,
-and `lipo`-joins the x86_64 slice with the finished arm64 slice into a universal `.component`.
+### 1. Static ctor recovery — `depace/static_ctors_x86.py`
+
+The constructors are `__cxx_global_var_init` thunks: zero-xref functions the compiler emits in
+contiguous runs. They are recoverable from the decrypted `__text` without ever watching them run:
+
+1. **Prologue-scan** `__text` (`55 48 89 e5` / `endbr64`) → candidate function starts `F`.
+2. **Subtract referenced code** — a capstone linear sweep of every `call`/`jmp` target.
+3. **Subtract referenced data** — pointers into `__text` found in the decrypted data segments
+   (vtables, dispatch tables; `__TEXT,__const` included). The captured bytes hold *slid* absolute
+   pointers, so each value is tested both as-is and minus the capture base. What survives (`F`
+   minus refcode minus refdata) is the zero-xref set.
+4. **Group** into maximal consecutive-candidate runs.
+5. **Find the `__cxa_atexit` wrapper structurally.** Trivial registration ctors are tiny
+   `lea rdi,[rip]` + tail-`jmp WRAP` thunks; the common jump target is the wrapper. (PACE
+   internalises `__cxa_atexit`, so it is not a `__stubs` entry — it has to be found by shape.)
+6. **Keep runs with ≥ 8 anchored functions** (functions that call the wrapper), bounded to
+   `[first..last anchored]`. The size gate drops the small false-positive runs (lone virtual
+   methods, stray cleanup registrars) that a density gate lets through.
+
+Precision-first by design: an **extra** non-ctor, called with null args as if it were a ctor,
+null-derefs and crashes; a few **missing** non-critical ctors render fine. Validated by render,
+not just by diffing a known list — so the method needs no ground truth and generalises across all
+seven plug-ins (338–1467 ctors each; the counts differ because the plug-ins differ).
+
+### 2. The decisive missing TU — `depace/find_reginit.py`
+
+The crash that stalled the first attempt was not a missing entry in the main ctor list — it was a
+separate **worker-thread registry-init translation unit** that the arm64 Frida capture happened to
+arm but static scanning of the main init runs does not reach. Its object-ctor stamps framework
+magics shared by all seven plug-ins; `find_reginit.py` locates that ctor by the magic immediate
+and walks its callers up to the TU root. That root is **prepended** to the recovered ctor list.
+Per plug-in: Declip `0x5410`, BladeEQ `0x3950`, Apex `0x2b50`, AdaptiveLimiter `0x2290`,
+ForensicEnhance `0x3d50`, Debuzz `0x3710`, AutoDehiss `0x2710`.
+
+### 3. Lazy init — `depace/mkdepace_x86_lazy.py`
+
+The registry-init TU spins up `std::async`, which **deadlocks under dyld's loader lock** if run
+from `__mod_init_func` during `dlopen`. So the stub runs nothing at load. `__mod_init_func` → a
+`ret` in the cave; `__mod_term_func` → `ret` too (PACE's teardown must not run without PACE). The
+factory trampoline is routed to a cave wrapper that, on the **first** factory call — guarded by the
+factory self-pointer slot — applies the base-relative rebases, calls the init list (reginit TU
+first, then the recovered ctors, all args zero), then tail-calls the real factory. First call pays
+the init; every call after is a bare jump.
+
+### One-shot — `depace/finish_x86_lazy.sh <Name> <subtype> <manuf>`
+
+Thin x86 slice → `capdump` ×2 (decrypted text + the two-slide rebase delta — **not** for ctors) →
+`mkrelocs` → bake decrypted `__text` into a plain binary → `find_reginit` → `static_ctors_x86` +
+prepend reginit → `mkdepace_x86_lazy` → `lipo` with the finished arm64 slice → package from the
+clean installed component shell, ad-hoc codesign, install, and `auval` on both arches. All seven
+pass native and under Rosetta.
+
+The native-Intel path (`intel_capture/capture_ctors.sh` + `depace/finish_x86.sh`) is kept as a
+fallback and as the record of the route this replaced; it is no longer needed.

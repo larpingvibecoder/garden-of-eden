@@ -32,8 +32,16 @@ static void segv(int s, siginfo_t *si, void *uc){
 #elif defined(__x86_64__)
     if(u&&u->uc_mcontext){
         unsigned long pc=(unsigned long)u->uc_mcontext->__ss.__rip;
-        fprintf(stderr,"RIP=%#lx (CEDAR+%#lx)  RSP=%#llx\n", pc, pc-slide,
-                (unsigned long long)u->uc_mcontext->__ss.__rsp);
+        unsigned long long rsp=(unsigned long long)u->uc_mcontext->__ss.__rsp;
+        fprintf(stderr,"RIP=%#lx (CEDAR+%#lx)  RSP=%#llx\n", pc, pc-slide, rsp);
+        fprintf(stderr,"  rdi=%#llx rsi=%#llx rdx=%#llx rax=%#llx rbx=%#llx rbp=%#llx\n",
+            (unsigned long long)u->uc_mcontext->__ss.__rdi,(unsigned long long)u->uc_mcontext->__ss.__rsi,
+            (unsigned long long)u->uc_mcontext->__ss.__rdx,(unsigned long long)u->uc_mcontext->__ss.__rax,
+            (unsigned long long)u->uc_mcontext->__ss.__rbx,(unsigned long long)u->uc_mcontext->__ss.__rbp);
+        fprintf(stderr,"  stack return-addrs in CEDAR (off):\n");
+        unsigned long long *sp=(unsigned long long*)rsp;
+        for(int i=0;i<256;i++){ unsigned long v=(unsigned long)sp[i];
+            if(v>slide && v-slide<0x3000000) fprintf(stderr,"    [rsp+%#x] CEDAR+%#lx\n", i*8, v-slide); }
     }
 #endif
     backtrace_symbols_fd(bt,n,2);

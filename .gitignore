@@ -39,6 +39,10 @@
 !/depace/finish_x86.sh
 !/depace/classify_x86.py
 !/depace/mkdepace_x86_snap.py
+!/depace/mkdepace_x86_lazy.py
+!/depace/static_ctors_x86.py
+!/depace/find_reginit.py
+!/depace/finish_x86_lazy.sh
 
 # intel_capture/: the native-Intel ctor-capture kit
 !/intel_capture/

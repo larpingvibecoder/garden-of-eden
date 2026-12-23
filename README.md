@@ -38,7 +38,7 @@ See [docs/METHOD.md](docs/METHOD.md) for the full walkthrough.
 | Slice            | State |
 |------------------|-------|
 | **arm64**        | ✅ Complete. All seven CEDAR plug-ins de-PACE, validate under `auval`, and load license-free. One-command pipeline. |
-| **x86_64**       | ⚙️ Full ctor-replay pipeline built and mechanically validated (`depace/mkdepace_x86.py`, `depace/finish_x86.sh`). One input must come from **native Intel** — the ordered ctor list, which no tracer can get from a Rosetta process. Run `intel_capture/capture_ctors.sh` on an Intel Mac, hand back `ctors_<Name>.bin`, then `finish_x86.sh` joins the x86_64 slice with arm64 into a universal `.component`. A ctor-free snapshot was tried and shown impossible (heap). See [docs/ROSETTA-x86.md](docs/ROSETTA-x86.md). |
+| **x86_64**       | ✅ Complete. All seven de-PACE to **universal** (`x86_64 arm64`) components that pass `auval` natively **and under Rosetta**, built entirely on Apple Silicon — **no Intel Mac**. Runtime ctor capture is blocked under Rosetta, so the ordered ctor list is instead **recovered statically** from the decrypted image (`depace/static_ctors_x86.py`); init is **deferred to the first factory call** to dodge a loader-lock deadlock (`depace/mkdepace_x86_lazy.py`). One command: `depace/finish_x86_lazy.sh <Name> <subtype> <manuf>`. See [docs/ROSETTA-x86.md](docs/ROSETTA-x86.md). |
 
 ## Usage
 
@@ -72,20 +72,24 @@ depace/
   pairs2ctors.py       offline dispatcher heuristic over (caller,target) pairs
   mkrelocs.py          two-slide delta -> base-relative rebase table (arch-generic)
   mkdepace.py          stub assembler + binary surgery (bake text, route factory, neuter modinit) [arm64]
-  mkdepace_x86.py      the x86_64 sibling: x86 stub (rebases + ctor-replay), static factory route
-  finish_x86.sh        build-machine completion: capture->relocs->bake->validate->lipo universal
+  mkdepace_x86_lazy.py the x86_64 baker: lazy-init stub (rebases + static-recovered ctor-replay at first factory call), static factory route
+  static_ctors_x86.py  static constructor recovery from the decrypted image (precision-first; no runtime capture)
+  find_reginit.py      locates the worker-thread registry-init TU root via shared framework magics
+  finish_x86_lazy.sh   one-shot x86_64: capdump->relocs->find_reginit->static ctors->bake->lipo universal->install->auval
+  mkdepace_x86.py      earlier x86_64 baker (eager ctor-replay); superseded by the lazy baker
+  finish_x86.sh        earlier completion driver that consumed a native-Intel ctor capture; superseded
   classify_x86.py      differential slot classifier (the snapshot-restore heap pre-check)
   mkdepace_x86_snap.py snapshot-restore baker (tested; cannot be lossless — see docs/ROSETTA-x86.md)
   capctors_tramp_x86.c \
-  capctors_ih_x86.c     > experimental x86/Rosetta capture attempts (see docs/ROSETTA-x86.md)
+  capctors_ih_x86.c     > experimental x86/Rosetta capture attempts, all dead ends (see docs/ROSETTA-x86.md)
   scan_regions.c       /
 audrv.m                headless AU host: loads a component, renders audio, reports FUNCTIONS
 intel_capture/
-  capture_ctors.sh     run on a NATIVE INTEL Mac: emits ctors_<Name>.bin for all 7 plug-ins
-  README.md            requirements and usage for the Intel capture step
+  capture_ctors.sh     NATIVE INTEL ctor capture — FALLBACK ONLY, superseded by static recovery
+  README.md            requirements and usage for the (now-optional) Intel capture step
 docs/
   METHOD.md            the de-PACE method in detail
-  ROSETTA-x86.md       the x86_64 story: snapshot attempt, ctor-replay pipeline, the Intel step
+  ROSETTA-x86.md       the x86_64 story: why Rosetta capture is blocked, and the static recovery + lazy init that solved all seven
 ```
 
 ## Scope
